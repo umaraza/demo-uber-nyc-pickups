@@ -12,10 +12,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified: changed from New York City data to sample data for Pakistan.
 
 """An example of showing geographic data."""
-
-import os
 
 import altair as alt
 import numpy as np
@@ -24,39 +24,55 @@ import pydeck as pdk
 import streamlit as st
 
 # SETTING PAGE CONFIG TO WIDE MODE AND ADDING A TITLE AND FAVICON
-st.set_page_config(layout="wide", page_title="NYC Ridesharing Demo", page_icon=":taxi:")
+st.set_page_config(
+    layout="wide", page_title="Pakistan Ridesharing Demo", page_icon=":taxi:"
+)
+
+# CITY LOCATIONS [latitude, longitude]
+karachi = [24.8607, 67.0011]
+lahore = [31.5204, 74.3587]
+islamabad = [33.6844, 73.0479]
 
 
-# LOAD DATA ONCE
+# MAKE SAMPLE DATA ONCE (NOT REAL DATA)
 @st.cache_resource
 def load_data():
-    path = "uber-raw-data-sep14.csv.gz"
-    if not os.path.isfile(path):
-        path = f"https://github.com/streamlit/demo-uber-nyc-pickups/raw/main/{path}"
+    rng = np.random.default_rng(42)
 
-    data = pd.read_csv(
-        path,
-        nrows=100000,  # approx. 10% of data
-        names=[
-            "date/time",
-            "lat",
-            "lon",
-        ],  # specify names directly since they don't change
-        skiprows=1,  # don't read header since names specified directly
-        usecols=[0, 1, 2],  # doesn't load last column, constant value "B02512"
-        parse_dates=[
-            "date/time"
-        ],  # set as datetime instead of converting after the fact
+    # MORE PICKUPS IN THE MORNING (9) AND EVENING (18)
+    hours = np.arange(24)
+    weights = (
+        1
+        + 3 * np.exp(-((hours - 9) ** 2) / 8)
+        + 4 * np.exp(-((hours - 18) ** 2) / 8)
     )
+    weights = weights / weights.sum()
 
-    return data
+    frames = []
+    for lat, lon in [karachi, lahore, islamabad]:
+        n = 20000
+        hour = rng.choice(hours, n, p=weights)
+        minute = rng.integers(0, 60, n)
+        frames.append(
+            pd.DataFrame(
+                {
+                    "date/time": pd.Timestamp("2026-01-01")
+                    + pd.to_timedelta(hour, unit="h")
+                    + pd.to_timedelta(minute, unit="m"),
+                    "lat": rng.normal(lat, 0.04, n),
+                    "lon": rng.normal(lon, 0.04, n),
+                }
+            )
+        )
+
+    return pd.concat(frames, ignore_index=True)
 
 
-# FUNCTION FOR AIRPORT MAPS
-def map(data, lat, lon, zoom):
-    st.write(
+# FUNCTION FOR MAPS
+def map(data, lat, lon, zoom, radius=200, elevation_scale=4):
+    st.pydeck_chart(
         pdk.Deck(
-            map_style="mapbox://styles/mapbox/light-v9",
+            map_style=None,
             initial_view_state={
                 "latitude": lat,
                 "longitude": lon,
@@ -66,10 +82,10 @@ def map(data, lat, lon, zoom):
             layers=[
                 pdk.Layer(
                     "HexagonLayer",
-                    data=data,
+                    data=data[["lon", "lat"]],
                     get_position=["lon", "lat"],
-                    radius=100,
-                    elevation_scale=4,
+                    radius=radius,
+                    elevation_scale=elevation_scale,
                     elevation_range=[0, 1000],
                     pickable=True,
                     extruded=True,
@@ -94,7 +110,7 @@ def mpoint(lat, lon):
 # FILTER DATA BY HOUR
 @st.cache_data
 def histdata(df, hr):
-    filtered = data[
+    filtered = df[
         (df["date/time"].dt.hour >= hr) & (df["date/time"].dt.hour < (hr + 1))
     ]
 
@@ -110,8 +126,6 @@ data = load_data()
 row1_1, row1_2 = st.columns((2, 3))
 
 # SEE IF THERE'S A QUERY PARAM IN THE URL (e.g. ?pickup_hour=2)
-# THIS ALLOWS YOU TO PASS A STATEFUL URL TO SOMEONE WITH A SPECIFIC HOUR SELECTED,
-# E.G. https://share.streamlit.io/streamlit/demo-uber-nyc-pickups/main?pickup_hour=2
 if not st.session_state.get("url_synced", False):
     try:
         pickup_hour = int(st.query_params["pickup_hour"])
@@ -128,7 +142,7 @@ def update_query_params():
 
 
 with row1_1:
-    st.title("NYC Uber Ridesharing Data")
+    st.title("Pakistan Ridesharing Data")
     hour_selected = st.slider(
         "Select hour of pickup", 0, 23, key="pickup_hour", on_change=update_query_params
     )
@@ -138,38 +152,37 @@ with row1_2:
     st.write(
         """
     ##
-    Examining how Uber pickups vary over time in New York City's and at its major regional airports.
+    Examining how ride pickups vary over time in Pakistan and in its major cities.
     By sliding the slider on the left you can view different slices of time and explore different transportation trends.
+    This app uses sample data made for a class demo.
     """
     )
 
 # LAYING OUT THE MIDDLE SECTION OF THE APP WITH THE MAPS
 row2_1, row2_2, row2_3, row2_4 = st.columns((2, 1, 1, 1))
 
-# SETTING THE ZOOM LOCATIONS FOR THE AIRPORTS
-la_guardia = [40.7900, -73.8700]
-jfk = [40.6650, -73.7821]
-newark = [40.7090, -74.1805]
-zoom_level = 12
+# SETTING THE ZOOM LEVEL FOR THE CITIES
+zoom_level = 10
 midpoint = mpoint(data["lat"], data["lon"])
+hour_data = filterdata(data, hour_selected)
 
 with row2_1:
     st.write(
-        f"""**All New York City from {hour_selected}:00 and {(hour_selected + 1) % 24}:00**"""
+        f"""**All Pakistan from {hour_selected}:00 and {(hour_selected + 1) % 24}:00**"""
     )
-    map(filterdata(data, hour_selected), midpoint[0], midpoint[1], 11)
+    map(hour_data, midpoint[0], midpoint[1], 4, radius=4000, elevation_scale=150)
 
 with row2_2:
-    st.write("**La Guardia Airport**")
-    map(filterdata(data, hour_selected), la_guardia[0], la_guardia[1], zoom_level)
+    st.write("**Karachi**")
+    map(hour_data, karachi[0], karachi[1], zoom_level)
 
 with row2_3:
-    st.write("**JFK Airport**")
-    map(filterdata(data, hour_selected), jfk[0], jfk[1], zoom_level)
+    st.write("**Lahore**")
+    map(hour_data, lahore[0], lahore[1], zoom_level)
 
 with row2_4:
-    st.write("**Newark Airport**")
-    map(filterdata(data, hour_selected), newark[0], newark[1], zoom_level)
+    st.write("**Islamabad**")
+    map(hour_data, islamabad[0], islamabad[1], zoom_level)
 
 # CALCULATING DATA FOR THE HISTOGRAM
 chart_data = histdata(data, hour_selected)
@@ -189,6 +202,5 @@ st.altair_chart(
         y=alt.Y("pickups:Q"),
         tooltip=["minute", "pickups"],
     )
-    .configure_mark(opacity=0.2, color="red"),
-    use_container_width=True,
+    .configure_mark(opacity=0.2, color="red")
 )
