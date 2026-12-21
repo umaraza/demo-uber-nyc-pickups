@@ -227,16 +227,14 @@ def show_map(features, fields, names, bars, lock_box, view_box, min_zoom, street
     pad_lat = (north - south) * 0.15
     pad_lon = (east - west) * 0.15
 
+    # THE OPENSTREETMAP STREET MAP NEEDS NO KEY
     if street_map:
-        tiles = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-        attr = "&copy; OpenStreetMap contributors &copy; CARTO"
+        tiles = "OpenStreetMap"
     else:
         tiles = None
-        attr = None
 
     shape_map = folium.Map(
         tiles=tiles,
-        attr=attr,
         min_zoom=min_zoom,
         max_zoom=min_zoom + 7,
         max_bounds=True,
