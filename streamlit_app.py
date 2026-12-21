@@ -142,7 +142,7 @@ def update_query_params():
 
 
 with row1_1:
-    st.title("Pakistan Ridesharing Data")
+    st.title("Pakistan Ridesharing Data v2")
     hour_selected = st.slider(
         "Select hour of pickup", 0, 23, key="pickup_hour", on_change=update_query_params
     )
