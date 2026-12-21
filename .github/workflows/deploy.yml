@@ -1,4 +1,4 @@
-name: Build and push to ECR
+name: Build, push and deploy
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
     environment: Testing
 
@@ -33,3 +33,16 @@ jobs:
         run: |
           docker build -t $REGISTRY/$REPOSITORY:$TAG .
           docker push $REGISTRY/$REPOSITORY:$TAG
+
+      - name: Deploy the new image to ECS
+        run: |
+          aws ecs update-service \
+            --cluster pakistan-rides-cluster \
+            --service pakistan-rides-service \
+            --force-new-deployment
+
+      - name: Wait until the new version is running
+        run: |
+          aws ecs wait services-stable \
+            --cluster pakistan-rides-cluster \
+            --services pakistan-rides-service
