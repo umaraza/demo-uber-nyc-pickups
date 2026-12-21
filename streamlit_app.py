@@ -221,14 +221,22 @@ def bar_html(name, rides, colour, height, side):
     )
 
 
-# FUNCTION FOR A MAP THAT SHOWS ONLY OUR SHAPES AND BARS, NOTHING ELSE
-def show_map(features, fields, names, bars, shape_box, view_box, min_zoom):
-    south, west, north, east = shape_box
+# FUNCTION FOR A LOCKED MAP WITH SHAPES AND BARS
+def show_map(features, fields, names, bars, lock_box, view_box, min_zoom, street_map=False):
+    south, west, north, east = lock_box
     pad_lat = (north - south) * 0.15
     pad_lon = (east - west) * 0.15
 
+    if street_map:
+        tiles = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+        attr = "&copy; OpenStreetMap contributors &copy; CARTO"
+    else:
+        tiles = None
+        attr = None
+
     shape_map = folium.Map(
-        tiles=None,
+        tiles=tiles,
+        attr=attr,
         min_zoom=min_zoom,
         max_zoom=min_zoom + 7,
         max_bounds=True,
@@ -246,9 +254,9 @@ def show_map(features, fields, names, bars, shape_box, view_box, min_zoom):
         {"type": "FeatureCollection", "features": features},
         style_function=lambda feature: {
             "fillColor": feature["properties"]["colour"],
-            "fillOpacity": 0.85,
+            "fillOpacity": feature["properties"].get("opacity", 0.85),
             "color": "#374151",
-            "weight": 1,
+            "weight": feature["properties"].get("line", 1),
         },
         highlight_function=lambda feature: {"weight": 3},
         tooltip=folium.GeoJsonTooltip(fields=fields, aliases=names),
@@ -384,53 +392,62 @@ with row2_2:
     chosen = [district for district in districts if district["city"] == city_selected]
     city_areas = areas[areas["city"] == city_selected]
 
-    if not chosen:
-        st.warning(
-            f"No shapes found for {city_selected}. Division names in the file: "
-            + ", ".join(sorted({district["division"] for district in districts}))
-        )
-    else:
-        st.metric(f"Rides in {city_selected} this hour", int(city_areas["rides"].sum()))
+    st.metric(f"Rides in {city_selected} this hour", int(city_areas["rides"].sum()))
 
-        city_features = [
-            {
-                "type": "Feature",
-                "properties": {"label": district["name"], "colour": LIGHT},
-                "geometry": district["big"],
-            }
-            for district in chosen
-        ]
+    # ONLY THE BORDER LINE OF THE REGION, SO THE STREET MAP SHOWS THROUGH
+    city_features = [
+        {
+            "type": "Feature",
+            "properties": {
+                "label": district["name"],
+                "colour": LIGHT,
+                "opacity": 0,
+                "line": 2,
+            },
+            "geometry": district["big"],
+        }
+        for district in chosen
+    ]
 
-        area_bars = [
-            {
-                "name": row.area,
-                "lat": row.lat,
-                "lon": row.lon,
-                "side": "below",
-                "rides": int(row.rides),
-                "level": row.level,
-                "colour": row.colour,
-            }
-            for row in city_areas.itertuples()
-        ]
+    area_bars = [
+        {
+            "name": row.area,
+            "lat": row.lat,
+            "lon": row.lon,
+            "side": "below",
+            "rides": int(row.rides),
+            "level": row.level,
+            "colour": row.colour,
+        }
+        for row in city_areas.itertuples()
+    ]
 
-        # START ZOOMED IN ON THE AREAS, WITH ROOM ABOVE FOR THE BARS
-        view_box = [
-            city_areas["lat"].min() - 0.03,
-            city_areas["lon"].min() - 0.03,
-            city_areas["lat"].max() + 0.05,
-            city_areas["lon"].max() + 0.03,
-        ]
+    # START ZOOMED IN ON THE AREAS, WITH ROOM ABOVE FOR THE BARS
+    view_box = [
+        city_areas["lat"].min() - 0.03,
+        city_areas["lon"].min() - 0.03,
+        city_areas["lat"].max() + 0.05,
+        city_areas["lon"].max() + 0.03,
+    ]
 
-        show_map(
-            city_features,
-            ["label"],
-            ["District"],
-            area_bars,
-            box_around([district["big"] for district in chosen]),
-            view_box,
-            8,
-        )
+    # THE MAP CANNOT MOVE FAR FROM THE CITY
+    lock_box = [
+        city_areas["lat"].min() - 0.15,
+        city_areas["lon"].min() - 0.15,
+        city_areas["lat"].max() + 0.15,
+        city_areas["lon"].max() + 0.15,
+    ]
+
+    show_map(
+        city_features,
+        ["label"],
+        ["District"],
+        area_bars,
+        lock_box,
+        view_box,
+        10,
+        street_map=True,
+    )
 
 # BOTTOM CHART: RIDES FOR EVERY AREA OF THE SELECTED CITY
 st.write(
