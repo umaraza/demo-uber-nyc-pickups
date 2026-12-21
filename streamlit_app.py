@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Modified: changed from New York City data to sample data for Pakistan.
+# Modified: changed from New York City data to sample area data for Pakistan.
 
 """An example of showing geographic data."""
 
@@ -23,53 +23,78 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-# SETTING PAGE CONFIG TO WIDE MODE AND ADDING A TITLE AND FAVICON
 st.set_page_config(
     layout="wide", page_title="Pakistan Ridesharing Demo", page_icon=":taxi:"
 )
 
-# CITY LOCATIONS [latitude, longitude]
-karachi = [24.8607, 67.0011]
-lahore = [31.5204, 74.3587]
-islamabad = [33.6844, 73.0479]
+# MAP CENTER FOR EACH CITY [latitude, longitude]
+CITY_CENTERS = {
+    "Karachi": [24.87, 67.08],
+    "Lahore": [31.50, 74.33],
+    "Islamabad": [33.69, 73.03],
+}
+
+# SAMPLE DATA: CHANGE THE LAST NUMBER TO CHANGE THE RIDES FOR AN AREA
+# city, area, latitude, longitude, rides per day
+AREAS = [
+    ["Karachi", "Clifton", 24.820, 67.030, 900],
+    ["Karachi", "Saddar", 24.856, 67.022, 1200],
+    ["Karachi", "Gulshan-e-Iqbal", 24.920, 67.092, 1000],
+    ["Karachi", "North Nazimabad", 24.937, 67.042, 700],
+    ["Karachi", "Nazimabad", 24.910, 67.030, 600],
+    ["Karachi", "DHA Karachi", 24.800, 67.065, 800],
+    ["Karachi", "Korangi", 24.830, 67.130, 400],
+    ["Karachi", "Malir", 24.893, 67.200, 300],
+    ["Lahore", "Gulberg", 31.516, 74.349, 1100],
+    ["Lahore", "DHA Lahore", 31.470, 74.410, 900],
+    ["Lahore", "Johar Town", 31.469, 74.272, 800],
+    ["Lahore", "Model Town", 31.483, 74.325, 700],
+    ["Lahore", "Anarkali", 31.565, 74.309, 600],
+    ["Lahore", "Iqbal Town", 31.510, 74.285, 450],
+    ["Lahore", "Cantt", 31.530, 74.380, 350],
+    ["Islamabad", "Blue Area", 33.710, 73.060, 1000],
+    ["Islamabad", "F-7", 33.721, 73.057, 850],
+    ["Islamabad", "G-9", 33.689, 73.033, 700],
+    ["Islamabad", "F-10", 33.695, 73.013, 600],
+    ["Islamabad", "I-8", 33.668, 73.075, 550],
+    ["Islamabad", "Faizabad", 33.662, 73.085, 650],
+    ["Islamabad", "E-11", 33.699, 72.976, 400],
+    ["Islamabad", "G-13", 33.650, 72.965, 300],
+]
+
+# COLOUR FOR EACH LEVEL [red, green, blue]
+COLOURS = {
+    "High": [220, 40, 40],  # red
+    "Average": [60, 180, 75],  # green
+    "Low": [255, 105, 180],  # pink
+}
 
 
-# MAKE SAMPLE DATA ONCE (NOT REAL DATA)
-@st.cache_resource
-def load_data():
-    rng = np.random.default_rng(42)
-
-    # MORE PICKUPS IN THE MORNING (9) AND EVENING (18)
+# SHARE OF THE DAY'S RIDES IN ONE HOUR (BUSY AT 9 AND 18)
+def hour_share(hour):
     hours = np.arange(24)
     weights = (
         1
         + 3 * np.exp(-((hours - 9) ** 2) / 8)
         + 4 * np.exp(-((hours - 18) ** 2) / 8)
     )
-    weights = weights / weights.sum()
+    return weights[hour] / weights.sum()
 
-    frames = []
-    for lat, lon in [karachi, lahore, islamabad]:
-        n = 20000
-        hour = rng.choice(hours, n, p=weights)
-        minute = rng.integers(0, 60, n)
-        frames.append(
-            pd.DataFrame(
-                {
-                    "date/time": pd.Timestamp("2026-01-01")
-                    + pd.to_timedelta(hour, unit="h")
-                    + pd.to_timedelta(minute, unit="m"),
-                    "lat": rng.normal(lat, 0.04, n),
-                    "lon": rng.normal(lon, 0.04, n),
-                }
-            )
-        )
 
-    return pd.concat(frames, ignore_index=True)
+# PICK HIGH / AVERAGE / LOW BY COMPARING WITH THE AVERAGE
+def add_levels(df, average):
+    df = df.copy()
+    df["level"] = "Average"
+    df.loc[df["rides"] >= average * 1.2, "level"] = "High"
+    df.loc[df["rides"] <= average * 0.8, "level"] = "Low"
+    df["r"] = df["level"].map(lambda level: COLOURS[level][0])
+    df["g"] = df["level"].map(lambda level: COLOURS[level][1])
+    df["b"] = df["level"].map(lambda level: COLOURS[level][2])
+    return df
 
 
 # FUNCTION FOR MAPS
-def map(data, lat, lon, zoom, radius=200, elevation_scale=4):
+def show_map(df, lat, lon, zoom, radius, height):
     st.pydeck_chart(
         pdk.Deck(
             map_style=None,
@@ -81,126 +106,103 @@ def map(data, lat, lon, zoom, radius=200, elevation_scale=4):
             },
             layers=[
                 pdk.Layer(
-                    "HexagonLayer",
-                    data=data[["lon", "lat"]],
-                    get_position=["lon", "lat"],
+                    "ColumnLayer",
+                    data=df,
+                    get_position="[lon, lat]",
+                    get_elevation="rides",
+                    elevation_scale=height,
                     radius=radius,
-                    elevation_scale=elevation_scale,
-                    elevation_range=[0, 1000],
+                    get_fill_color="[r, g, b]",
                     pickable=True,
-                    extruded=True,
+                    auto_highlight=True,
                 ),
             ],
+            tooltip={"text": "{name}\n{rides} rides this hour\nLevel: {level}"},
         )
     )
 
 
-# FILTER DATA FOR A SPECIFIC HOUR, CACHE
-@st.cache_data
-def filterdata(df, hour_selected):
-    return df[df["date/time"].dt.hour == hour_selected]
-
-
-# CALCULATE MIDPOINT FOR GIVEN SET OF DATA
-@st.cache_data
-def mpoint(lat, lon):
-    return (np.average(lat), np.average(lon))
-
-
-# FILTER DATA BY HOUR
-@st.cache_data
-def histdata(df, hr):
-    filtered = df[
-        (df["date/time"].dt.hour >= hr) & (df["date/time"].dt.hour < (hr + 1))
-    ]
-
-    hist = np.histogram(filtered["date/time"].dt.minute, bins=60, range=(0, 60))[0]
-
-    return pd.DataFrame({"minute": range(60), "pickups": hist})
-
-
-# STREAMLIT APP LAYOUT
-data = load_data()
-
-# LAYING OUT THE TOP SECTION OF THE APP
+# TOP SECTION
 row1_1, row1_2 = st.columns((2, 3))
 
-# SEE IF THERE'S A QUERY PARAM IN THE URL (e.g. ?pickup_hour=2)
-if not st.session_state.get("url_synced", False):
-    try:
-        pickup_hour = int(st.query_params["pickup_hour"])
-        st.session_state["pickup_hour"] = pickup_hour
-        st.session_state["url_synced"] = True
-    except KeyError:
-        pass
-
-
-# IF THE SLIDER CHANGES, UPDATE THE QUERY PARAM
-def update_query_params():
-    hour_selected = st.session_state["pickup_hour"]
-    st.query_params["pickup_hour"] = hour_selected
-
-
 with row1_1:
-    st.title("Pakistan Ridesharing Data v2")
-    hour_selected = st.slider(
-        "Select hour of pickup", 0, 23, key="pickup_hour", on_change=update_query_params
-    )
-
+    st.title("Pakistan Ridesharing Data")
+    hour_selected = st.slider("Select hour of pickup", 0, 23, 18)
 
 with row1_2:
     st.write(
         """
     ##
-    Examining how ride pickups vary over time in Pakistan and in its major cities.
-    By sliding the slider on the left you can view different slices of time and explore different transportation trends.
-    This app uses sample data made for a class demo.
+    See how ride pickups change by hour and by area in Pakistan's big cities.
+    **Red** = high rides, **green** = average rides, **pink** = low rides.
+    Hover on a bar to see the exact count. This app uses sample data made for a class demo.
     """
     )
 
-# LAYING OUT THE MIDDLE SECTION OF THE APP WITH THE MAPS
-row2_1, row2_2, row2_3, row2_4 = st.columns((2, 1, 1, 1))
+# TABLE WHERE THE RIDE NUMBERS CAN BE CHANGED
+base = pd.DataFrame(AREAS, columns=["city", "area", "lat", "lon", "rides_per_day"])
 
-# SETTING THE ZOOM LEVEL FOR THE CITIES
-zoom_level = 10
-midpoint = mpoint(data["lat"], data["lon"])
-hour_data = filterdata(data, hour_selected)
+with st.expander("Change the ride numbers"):
+    st.write("Type a new number in the last column. The maps and colours update by themselves.")
+    edited = st.data_editor(
+        base,
+        disabled=["city", "area", "lat", "lon"],
+        hide_index=True,
+        key="areas_table",
+    )
+
+# RIDES IN THE SELECTED HOUR
+areas = edited.copy()
+areas["rides_per_day"] = areas["rides_per_day"].fillna(0)
+areas["rides"] = (areas["rides_per_day"] * hour_share(hour_selected)).round().astype(int)
+areas["name"] = areas["area"]
+
+# COLOUR EACH AREA BY COMPARING WITH ITS OWN CITY AVERAGE
+areas = add_levels(areas, areas.groupby("city")["rides"].transform("mean"))
+
+# ONE BAR PER CITY FOR THE BIG MAP
+cities = areas.groupby("city", as_index=False)["rides"].sum()
+cities["name"] = cities["city"]
+cities["lat"] = cities["city"].map(lambda city: CITY_CENTERS[city][0])
+cities["lon"] = cities["city"].map(lambda city: CITY_CENTERS[city][1])
+cities = add_levels(cities, cities["rides"].mean())
+
+# MIDDLE SECTION WITH THE MAPS
+row2_1, row2_2, row2_3, row2_4 = st.columns((2, 1, 1, 1))
 
 with row2_1:
     st.write(
         f"""**All Pakistan from {hour_selected}:00 and {(hour_selected + 1) % 24}:00**"""
     )
-    map(hour_data, midpoint[0], midpoint[1], 4, radius=4000, elevation_scale=150)
+    st.metric("Total rides this hour", int(cities["rides"].sum()))
+    show_map(cities, 30.0, 70.5, 4, 25000, 600)
 
-with row2_2:
-    st.write("**Karachi**")
-    map(hour_data, karachi[0], karachi[1], zoom_level)
+for column, city in zip([row2_2, row2_3, row2_4], ["Karachi", "Lahore", "Islamabad"]):
+    with column:
+        city_areas = areas[areas["city"] == city]
+        st.write(f"**{city}**")
+        st.metric("Rides this hour", int(city_areas["rides"].sum()))
+        show_map(city_areas, CITY_CENTERS[city][0], CITY_CENTERS[city][1], 10, 500, 60)
 
-with row2_3:
-    st.write("**Lahore**")
-    map(hour_data, lahore[0], lahore[1], zoom_level)
-
-with row2_4:
-    st.write("**Islamabad**")
-    map(hour_data, islamabad[0], islamabad[1], zoom_level)
-
-# CALCULATING DATA FOR THE HISTOGRAM
-chart_data = histdata(data, hour_selected)
-
-# LAYING OUT THE HISTOGRAM SECTION
+# BOTTOM CHART: RIDES FOR EVERY AREA
 st.write(
-    f"""**Breakdown of rides per minute between {hour_selected}:00 and {(hour_selected + 1) % 24}:00**"""
+    f"""**Rides by area between {hour_selected}:00 and {(hour_selected + 1) % 24}:00**"""
 )
 
 st.altair_chart(
-    alt.Chart(chart_data)
-    .mark_area(
-        interpolate="step-after",
-    )
+    alt.Chart(areas)
+    .mark_bar()
     .encode(
-        x=alt.X("minute:Q", scale=alt.Scale(nice=False)),
-        y=alt.Y("pickups:Q"),
-        tooltip=["minute", "pickups"],
+        x=alt.X("area:N", sort=None, title="Area"),
+        y=alt.Y("rides:Q", title="Rides this hour"),
+        color=alt.Color(
+            "level:N",
+            scale=alt.Scale(
+                domain=["High", "Average", "Low"],
+                range=["#dc2828", "#3cb44b", "#ff69b4"],
+            ),
+            title="Level",
+        ),
+        tooltip=["city", "area", "rides", "level"],
     )
-    .configure_mark(opacity=0.2, color="red")
 )
